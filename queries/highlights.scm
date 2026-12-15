@@ -79,7 +79,13 @@
 (unary_expression
   operator: _ @operator)
 
-"=" @operator
+(compound_assignment_statement
+  operator: _ @operator)
+
+["=" "?."] @operator
+
+(ternary_expression
+  ["?" ":"] @operator)
 
 [
   "and"
@@ -90,10 +96,11 @@
 ; Punctuations
 [
   ";"
-  ":"
   ","
   "."
 ] @punctuation.delimiter
+
+(method_index_expression ":" @punctuation.delimiter)
 
 ; Brackets
 [

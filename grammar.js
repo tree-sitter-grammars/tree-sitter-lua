@@ -8,17 +8,18 @@
 // @ts-check
 
 const PREC = {
-  OR: 1, // or
-  AND: 2, // and
-  COMPARE: 3, // < > <= >= ~= ==
+  TERNARY: 0, // ? :
+  OR: 1, // or || ??
+  AND: 2, // and &&
+  COMPARE: 3, // < > <= >= ~= != ==
   BIT_OR: 4, // |
   BIT_NOT: 5, // ~
   BIT_AND: 6, // &
-  BIT_SHIFT: 7, // << >>
+  BIT_SHIFT: 7, // << >> ~>>
   CONCAT: 8, // ..
   PLUS: 9, // + -
   MULTI: 10, // * / // %
-  UNARY: 11, // not # - ~
+  UNARY: 11, // not ! # - ~
   POWER: 12, // ^
 };
 
@@ -31,6 +32,102 @@ const optional_block = ($) => alias(optional($._block), $.block);
 
 // namelist ::= Name {',' Name}
 const name_list = ($) => list_seq(field('name', $.identifier), ',');
+
+const bracket_index = ($, table, ...navigation) =>
+  seq(
+    field('table', table),
+    ...navigation,
+    '[',
+    field('field', $.expression),
+    ']'
+  );
+
+const dot_index = ($, table, operator = '.') =>
+  seq(field('table', table), operator, field('field', $.identifier));
+
+const method_index = ($, table, ...navigation) =>
+  seq(
+    field('table', table),
+    ...navigation,
+    ':',
+    field('method', $.identifier)
+  );
+
+const function_call = ($, name, ...navigation) =>
+  seq(field('name', name), ...navigation, field('arguments', $.arguments));
+
+const ternary_expression = ($, condition) =>
+  prec.right(PREC.TERNARY, seq(
+    field('condition', condition),
+    '?',
+    field('consequence', $._consequence),
+    ':',
+    field('alternative', $.expression)
+  ));
+
+// exp binop exp
+const binary_expression = (expression) =>
+  choice(
+    ...[
+      ['or', PREC.OR],
+      ['and', PREC.AND],
+      ['<', PREC.COMPARE],
+      ['<=', PREC.COMPARE],
+      ['==', PREC.COMPARE],
+      ['~=', PREC.COMPARE],
+      ['>=', PREC.COMPARE],
+      ['>', PREC.COMPARE],
+      ['|', PREC.BIT_OR],
+      ['~', PREC.BIT_NOT],
+      ['&', PREC.BIT_AND],
+      ['<<', PREC.BIT_SHIFT],
+      ['>>', PREC.BIT_SHIFT],
+      ['+', PREC.PLUS],
+      ['-', PREC.PLUS],
+      ['*', PREC.MULTI],
+      ['/', PREC.MULTI],
+      ['//', PREC.MULTI], // Lua 5.3+
+      ['%', PREC.MULTI],
+      // LuaJIT 2.1 backports from LuaJIT 3.0.
+      ['||', PREC.OR],
+      ['??', PREC.OR],
+      ['&&', PREC.AND],
+      ['!=', PREC.COMPARE],
+      ['~>>', PREC.BIT_SHIFT],
+    ].map(([operator, precedence]) =>
+      prec.left(
+        precedence,
+        seq(
+          field('left', expression),
+          field('operator', operator),
+          field('right', expression)
+        )
+      )
+    ),
+    ...[
+      ['..', PREC.CONCAT],
+      ['^', PREC.POWER],
+    ].map(([operator, precedence]) =>
+      prec.right(
+        precedence,
+        seq(
+          field('left', expression),
+          field('operator', operator),
+          field('right', expression)
+        )
+      )
+    )
+  );
+
+// unop exp
+const unary_expression = (expression) =>
+  prec.left(
+    PREC.UNARY,
+    seq(
+      field('operator', choice('not', '!', '#', '-', '~')),
+      field('operand', expression),
+    )
+  );
 
 export default grammar({
   name: 'lua',
@@ -72,6 +169,7 @@ export default grammar({
     /*
       stat ::=  ';' |
                 varlist '=' explist |
+                var compoundop exp |
                 functioncall |
                 label |
                 break |
@@ -93,7 +191,9 @@ export default grammar({
       choice(
         $.empty_statement,
         $.assignment_statement,
+        $.compound_assignment_statement,
         $.function_call,
+        alias($._safe_call, $.function_call),
         $.label_statement,
         $.break_statement,
         $.goto_statement,
@@ -125,10 +225,25 @@ export default grammar({
       ),
     // varlist ::= var {',' var}
     _variable_assignment_varlist: ($) =>
-      list_seq(field('name', $.variable), ','),
+      choice(
+        list_seq(field('name', $.variable), ','),
+        field('name', $._safe_variable)
+      ),
     // explist ::= exp {',' exp}
     _variable_assignment_explist: ($) =>
       list_seq(field('value', $.expression), ','),
+
+    compound_assignment_statement: ($) =>
+      seq(
+        field('name', choice($.variable, $._safe_variable)),
+        field('operator', choice(
+          '+=', '-=', '*=', '/=', '%=', '&=', '|=', '~=', '<<=', '>>=', '~>>=', '..=',
+          // Used by Playdate Lua 5.4.
+          // '^=',
+          // '//=',
+        )),
+        field('value', $.expression)
+      ),
 
     // label ::= '::' Name '::'
     label_statement: ($) => seq('::', $.identifier, '::'),
@@ -329,9 +444,22 @@ export default grammar({
 
     /*
       exp ::=  nil | false | true | Numeral | LiteralString | '...' | functiondef |
-               prefixexp | tableconstructor | exp binop exp | unop exp
+               prefixexp | tableconstructor | exp binop exp | unop exp | exp '?' exp ':' exp
      */
     expression: ($) =>
+      choice(
+        $._simple_expression,
+        $.variable,
+        $._safe_variable,
+        $.function_call,
+        alias($._safe_call, $.function_call),
+        $.parenthesized_expression,
+        $.ternary_expression,
+        $.binary_expression,
+        $.unary_expression
+      ),
+
+    _simple_expression: ($) =>
       choice(
         $.nil,
         $.false,
@@ -340,12 +468,7 @@ export default grammar({
         $.string,
         $.vararg_expression,
         $.function_definition,
-        $.variable,
-        $.function_call,
-        $.parenthesized_expression,
-        $.table_constructor,
-        $.binary_expression,
-        $.unary_expression
+        $.table_constructor
       ),
 
     // nil
@@ -487,35 +610,41 @@ export default grammar({
     // var ::=  Name | prefixexp [ exp ] | prefixexp . Name
     variable: ($) =>
       choice($._contextual_keyword, $.identifier, $.bracket_index_expression, $.dot_index_expression),
-    // prefixexp [ exp ]
-    bracket_index_expression: ($) =>
-      seq(
-        field('table', $._prefix_expression),
-        '[',
-        field('field', $.expression),
-        ']'
-      ),
-    // prefixexp . Name
-    dot_index_expression: ($) =>
-      seq(
-        field('table', $._prefix_expression),
-        '.',
-        field('field', $.identifier)
-      ),
-
-    // functioncall ::=  prefixexp args | prefixexp ':' Name args
+    bracket_index_expression: ($) => bracket_index($, $._prefix_expression),
+    dot_index_expression: ($) => dot_index($, $._prefix_expression),
+    method_index_expression: ($) => method_index($, $._prefix_expression),
     function_call: ($) =>
-      seq(
-        field('name', choice($._prefix_expression, $.method_index_expression)),
-        field('arguments', $.arguments)
-      ),
-    // prefixexp ':' Name
-    method_index_expression: ($) =>
-      seq(
-        field('table', $._prefix_expression),
-        ':',
-        field('method', $.identifier)
-      ),
+      function_call($, choice($._prefix_expression, $.method_index_expression)),
+
+    // A chain containing safe navigation can only be a single assignment
+    // target, including when it ends in an ordinary index (e.g. a?.b.c).
+    _safe_prefix: ($) =>
+      prec(1, choice($._safe_variable, alias($._safe_call, $.function_call))),
+    _safe_variable: ($) => choice(
+      alias($._safe_dot, $.dot_index_expression),
+      alias($._safe_bracket, $.bracket_index_expression)
+    ),
+    _safe_dot: ($) => choice(
+      dot_index($, $._prefix_expression, '?.'),
+      dot_index($, $._safe_prefix, choice('.', '?.'))
+    ),
+    _safe_bracket: ($) => choice(
+      bracket_index($, $._prefix_expression, '?.'),
+      bracket_index($, $._safe_prefix, optional('?.'))
+    ),
+    _safe_method: ($) => choice(
+      method_index($, $._prefix_expression, '?.'),
+      method_index($, $._safe_prefix, optional('?.'))
+    ),
+    _safe_call: ($) => choice(
+      function_call($, choice($._prefix_expression, $.method_index_expression), '?.'),
+      function_call(
+        $,
+        choice($._safe_prefix, alias($._safe_method, $.method_index_expression)),
+        optional('?.')
+      )
+    ),
+
     // args ::=  '(' [explist] ')' | tableconstructor | LiteralString
     arguments: ($) =>
       choice(
@@ -547,70 +676,39 @@ export default grammar({
         field('value', $.expression)
       ),
 
-    // exp binop exp
-    binary_expression: ($) =>
-      choice(
-        ...[
-          ['or', PREC.OR],
-          ['and', PREC.AND],
-          ['<', PREC.COMPARE],
-          ['<=', PREC.COMPARE],
-          ['==', PREC.COMPARE],
-          ['~=', PREC.COMPARE],
-          ['>=', PREC.COMPARE],
-          ['>', PREC.COMPARE],
-          ['|', PREC.BIT_OR],
-          ['~', PREC.BIT_NOT],
-          ['&', PREC.BIT_AND],
-          ['<<', PREC.BIT_SHIFT],
-          ['>>', PREC.BIT_SHIFT],
-          ['+', PREC.PLUS],
-          ['-', PREC.PLUS],
-          ['*', PREC.MULTI],
-          ['/', PREC.MULTI],
-          ['//', PREC.MULTI],
-          ['%', PREC.MULTI],
-        ].map(([operator, precedence]) =>
-          prec.left(
-            precedence,
-            seq(
-              field('left', $.expression),
-              field('operator', operator),
-              field('right', $.expression)
-            )
-          )
-        ),
-        ...[
-          ['..', PREC.CONCAT],
-          ['^', PREC.POWER],
-        ].map(([operator, precedence]) =>
-          prec.right(
-            precedence,
-            seq(
-              field('left', $.expression),
-              field('operator', operator),
-              field('right', $.expression)
-            )
-          )
-        )
-      ),
+    ternary_expression: ($) => ternary_expression($, $.expression),
 
-    // unop exp
-    unary_expression: ($) =>
-      prec.left(
-        PREC.UNARY,
-        seq(
-          field('operator', choice('not', '#', '-', '~')),
-          field('operand', $.expression),
-        )
-      ),
+    // In the middle operand, a bare colon ends the expression. Nested
+    // parentheses, index keys and call arguments can contain method calls.
+    _consequence: ($) => choice(
+      $._simple_expression,
+      $._consequence_prefix,
+      alias($._consequence_binary, $.binary_expression),
+      alias($._consequence_unary, $.unary_expression),
+      alias($._consequence_ternary, $.ternary_expression)
+    ),
+    _consequence_prefix: ($) => choice(
+      $._contextual_keyword, $.identifier, $.parenthesized_expression,
+      alias($._consequence_bracket, $.bracket_index_expression),
+      alias($._consequence_dot, $.dot_index_expression),
+      alias($._consequence_call, $.function_call)
+    ),
+    _consequence_bracket: ($) => bracket_index($, $._consequence_prefix, optional('?.')),
+    _consequence_dot: ($) => dot_index($, $._consequence_prefix, choice('.', '?.')),
+    _consequence_call: ($) => function_call($, $._consequence_prefix, optional('?.')),
+    _consequence_binary: ($) => binary_expression($._consequence),
+    _consequence_unary: ($) => unary_expression($._consequence),
+    _consequence_ternary: ($) => ternary_expression($, $._consequence),
+
+    binary_expression: ($) => binary_expression($.expression),
+    unary_expression: ($) => unary_expression($.expression),
 
     // Name
     identifier: (_) => {
       const identifier_start =
-        /[^\p{Control}\s+\-*/%^#&~|<>=(){}\[\];:,.\\'"\d]/;
+        /[^\p{Control}\s+\-*/%^#&~|<>=!?(){}\[\];:,.\\'"\d]/;
       const identifier_continue =
-        /[^\p{Control}\s+\-*/%^#&~|<>=(){}\[\];:,.\\'"]*/;
+        /[^\p{Control}\s+\-*/%^#&~|<>=!?(){}\[\];:,.\\'"]*/;
       return token(seq(identifier_start, identifier_continue));
     },
 
