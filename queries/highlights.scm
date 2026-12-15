@@ -82,10 +82,16 @@
 (compound_assignment_statement
   operator: _ @operator)
 
-["=" "?."] @operator
+[
+  "="
+  "?."
+] @operator
 
 (ternary_expression
-  ["?" ":"] @operator)
+  [
+    "?"
+    ":"
+  ] @operator)
 
 [
   "and"
@@ -100,7 +106,8 @@
   "."
 ] @punctuation.delimiter
 
-(method_index_expression ":" @punctuation.delimiter)
+(method_index_expression
+  ":" @punctuation.delimiter)
 
 ; Brackets
 [
