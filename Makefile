@@ -1,6 +1,7 @@
 LANGUAGE_NAME := tree-sitter-lua
 HOMEPAGE_URL := https://github.com/tree-sitter-grammars/tree-sitter-lua
 VERSION := 0.5.0
+DESCRIPTION := Lua grammar for tree-sitter
 
 # repository
 SRC_DIR := src
