@@ -6,10 +6,15 @@ on:
     paths:
       - grammar.js
       - src/scanner.c
+      - src/*.h
+      - .github/workflows/fuzz.yml
   pull_request:
     paths:
       - grammar.js
       - src/scanner.c
+      - src/*.h
+      - .github/workflows/fuzz.yml
+  workflow_dispatch:
 
 concurrency:
   group: ${{github.workflow}}-${{github.ref}}
