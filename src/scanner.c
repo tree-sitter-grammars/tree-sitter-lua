@@ -11,6 +11,9 @@ enum TokenType {
   BLOCK_STRING_START,
   BLOCK_STRING_CONTENT,
   BLOCK_STRING_END,
+
+  DOUBLEQUOTE_STRING_CHARS,
+  SINGLEQUOTE_STRING_CHARS,
 };
 
 static inline void consume(TSLexer *lexer) { lexer->advance(lexer, false); }
@@ -154,8 +157,30 @@ static bool scan_comment_content(Scanner *scanner, TSLexer *lexer) {
   return false;
 }
 
+static bool scan_quoted_string_chars(TSLexer *lexer, char quote, enum TokenType symbol) {
+  if (lexer->eof(lexer) || lexer->lookahead == quote || lexer->lookahead == '\\') {
+    return false;
+  }
+
+  do {
+    consume(lexer);
+  } while (!lexer->eof(lexer) && lexer->lookahead != quote && lexer->lookahead != '\\');
+
+  lexer->result_symbol = symbol;
+  return true;
+}
+
 bool tree_sitter_lua_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
   Scanner *scanner = (Scanner *)payload;
+
+  // Quoted text must take precedence over the global comment extra.
+  // During error recovery both quote-content symbols are valid.
+  if (valid_symbols[DOUBLEQUOTE_STRING_CHARS] != valid_symbols[SINGLEQUOTE_STRING_CHARS]) {
+    if (valid_symbols[DOUBLEQUOTE_STRING_CHARS]) {
+      return scan_quoted_string_chars(lexer, '"', DOUBLEQUOTE_STRING_CHARS);
+    }
+    return scan_quoted_string_chars(lexer, '\'', SINGLEQUOTE_STRING_CHARS);
+  }
 
   if (valid_symbols[BLOCK_STRING_END] && scan_block_end(scanner, lexer)) {
     reset_state(scanner);
