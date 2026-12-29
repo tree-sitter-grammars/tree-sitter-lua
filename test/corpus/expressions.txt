@@ -220,6 +220,35 @@ exp(
           (escape_sequence))))))
 
 ================================================================================
+string :: block comment markers
+================================================================================
+
+print(
+  "--[[text]]",
+  '--[=[text]=]',
+  "--[[text]]\n--[=[more text]=]",
+  "  --[[text]]" --[[actual comment]]
+)
+
+--------------------------------------------------------------------------------
+
+(chunk
+  (function_call
+    name: (identifier)
+    arguments: (arguments
+      (string
+        content: (string_content))
+      (string
+        content: (string_content))
+      (string
+        content: (string_content
+          (escape_sequence)))
+      (string
+        content: (string_content))
+      (comment
+        content: (comment_content)))))
+
+================================================================================
 vararg_expression
 ================================================================================
 
