@@ -1,0 +1,364 @@
+================================================================================
+operator precedence
+================================================================================
+
+return !a!=b&&c||d??e ? ~mask & bits~>>n+1 : other ? 1 : 2
+
+--------------------------------------------------------------------------------
+
+(chunk
+  (return_statement
+    (expression_list
+      (ternary_expression
+        condition: (binary_expression
+          left: (binary_expression
+            left: (binary_expression
+              left: (binary_expression
+                left: (unary_expression
+                  operand: (identifier))
+                right: (identifier))
+              right: (identifier))
+            right: (identifier))
+          right: (identifier))
+        consequence: (binary_expression
+          left: (unary_expression
+            operand: (identifier))
+          right: (binary_expression
+            left: (identifier)
+            right: (binary_expression
+              left: (identifier)
+              right: (number))))
+        alternative: (ternary_expression
+          condition: (identifier)
+          consequence: (number)
+          alternative: (number))))))
+
+================================================================================
+ternary and method calls
+================================================================================
+
+return a?b:c(), a ? (obj:method()) : obj:other(), a ? f(t[k:m()]) : 0
+
+--------------------------------------------------------------------------------
+
+(chunk
+  (return_statement
+    (expression_list
+      (ternary_expression
+        condition: (identifier)
+        consequence: (identifier)
+        alternative: (function_call
+          name: (identifier)
+          arguments: (arguments)))
+      (ternary_expression
+        condition: (identifier)
+        consequence: (parenthesized_expression
+          (function_call
+            name: (method_index_expression
+              table: (identifier)
+              method: (identifier))
+            arguments: (arguments)))
+        alternative: (function_call
+          name: (method_index_expression
+            table: (identifier)
+            method: (identifier))
+          arguments: (arguments)))
+      (ternary_expression
+        condition: (identifier)
+        consequence: (function_call
+          name: (identifier)
+          arguments: (arguments
+            (bracket_index_expression
+              table: (identifier)
+              field: (function_call
+                name: (method_index_expression
+                  table: (identifier)
+                  method: (identifier))
+                arguments: (arguments)))))
+        alternative: (number)))))
+
+================================================================================
+safe navigation
+================================================================================
+
+obj?.field = 1
+obj?.[key] += 2
+obj?.:method()
+obj:method?.()
+obj?.field?.[key]?.:method?.(x)
+f?."s"
+f?.{k}
+return f?.[[text]]
+
+--------------------------------------------------------------------------------
+
+(chunk
+  (assignment_statement
+    (variable_list
+      name: (dot_index_expression
+        table: (identifier)
+        field: (identifier)))
+    (expression_list
+      value: (number)))
+  (compound_assignment_statement
+    name: (bracket_index_expression
+      table: (identifier)
+      field: (identifier))
+    value: (number))
+  (function_call
+    name: (method_index_expression
+      table: (identifier)
+      method: (identifier))
+    arguments: (arguments))
+  (function_call
+    name: (method_index_expression
+      table: (identifier)
+      method: (identifier))
+    arguments: (arguments))
+  (function_call
+    name: (method_index_expression
+      table: (bracket_index_expression
+        table: (dot_index_expression
+          table: (identifier)
+          field: (identifier))
+        field: (identifier))
+      method: (identifier))
+    arguments: (arguments
+      (identifier)))
+  (function_call
+    name: (identifier)
+    arguments: (arguments
+      (string
+        content: (string_content))))
+  (function_call
+    name: (identifier)
+    arguments: (arguments
+      (table_constructor
+        (field
+          value: (identifier)))))
+  (return_statement
+    (expression_list
+      (function_call
+        name: (identifier)
+        arguments: (arguments
+          (string
+            content: (string_content)))))))
+
+================================================================================
+compound assignment
+================================================================================
+
+a+=1
+a-=1
+a*=1
+a/=1
+a%=1
+a&=1
+a|=1
+a~=b~=c
+a<<=1
+a>>=1
+a~>>=1
+t[k()]..=s
+
+--------------------------------------------------------------------------------
+
+(chunk
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (identifier)
+    value: (number))
+  (compound_assignment_statement
+    name: (bracket_index_expression
+      table: (identifier)
+      field: (function_call
+        name: (identifier)
+        arguments: (arguments)))
+    value: (identifier)))
+
+================================================================================
+parallel assignment with nested safe navigation
+================================================================================
+
+(a?.b).c, t[key?.id] = f?.()
+t?.key = f(), g()
+
+--------------------------------------------------------------------------------
+
+(chunk
+  (assignment_statement
+    (variable_list
+      name: (dot_index_expression
+        table: (parenthesized_expression
+          (dot_index_expression
+            table: (identifier)
+            field: (identifier)))
+        field: (identifier))
+      name: (bracket_index_expression
+        table: (identifier)
+        field: (dot_index_expression
+          table: (identifier)
+          field: (identifier))))
+    (expression_list
+      value: (function_call
+        name: (identifier)
+        arguments: (arguments))))
+  (assignment_statement
+    (variable_list
+      name: (dot_index_expression
+        table: (identifier)
+        field: (identifier)))
+    (expression_list
+      value: (function_call
+        name: (identifier)
+        arguments: (arguments))
+      value: (function_call
+        name: (identifier)
+        arguments: (arguments)))))
+
+================================================================================
+standard Lua floor division
+================================================================================
+
+return a // b * c
+
+--------------------------------------------------------------------------------
+
+(chunk
+  (return_statement
+    (expression_list
+      (binary_expression
+        left: (binary_expression
+          left: (identifier)
+          right: (identifier))
+        right: (identifier)))))
+
+================================================================================
+parallel compound assignment targets
+:error
+================================================================================
+
+a, b += c
+
+--------------------------------------------------------------------------------
+
+(chunk)
+
+================================================================================
+parallel compound assignment values
+:error
+================================================================================
+
+a += b, c
+
+--------------------------------------------------------------------------------
+
+(chunk)
+
+================================================================================
+compound assignment in a declaration
+:error
+================================================================================
+
+local a += b
+
+--------------------------------------------------------------------------------
+
+(chunk)
+
+================================================================================
+safe navigation in the first parallel target
+:error
+================================================================================
+
+a?.b.c, d = 1, 2
+
+--------------------------------------------------------------------------------
+
+(chunk)
+
+================================================================================
+safe navigation in a later parallel target
+:error
+================================================================================
+
+a, b?.c = 1, 2
+
+--------------------------------------------------------------------------------
+
+(chunk)
+
+================================================================================
+bare method call in a ternary consequence
+:error
+================================================================================
+
+return cond ? obj:method() : 0
+
+--------------------------------------------------------------------------------
+
+(chunk)
+
+================================================================================
+safe method call in a ternary consequence
+:error
+================================================================================
+
+return cond ? obj?.:method() : 0
+
+--------------------------------------------------------------------------------
+
+(chunk)
+
+================================================================================
+Playdate exponentiation assignment
+:error
+================================================================================
+
+a ^= 1
+
+--------------------------------------------------------------------------------
+
+(chunk)
+
+================================================================================
+Playdate floor division assignment
+:error
+================================================================================
+
+a //= 1
+
+--------------------------------------------------------------------------------
+
+(chunk)
